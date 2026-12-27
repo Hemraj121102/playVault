@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "game on",
+  title: "playvault",
   description: "this is a gaming website ",
 };
 
