@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Forest Run 3D</title>
+  <style>
+    * {
+      box-sizing: border-box
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #8fc9ee;
+      font-family: Arial, Helvetica, sans-serif;
+      touch-action: none
+    }
+
+    #game {
+      position: fixed;
+      inset: 0
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%
+    }
+
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      color: white;
+      text-shadow: 0 2px 5px #18232b
+    }
+
+    .top {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px
+    }
+
+    .panel {
+      background: #101923a8;
+      border: 1px solid #ffffff30;
+      border-radius: 14px;
+      padding: 10px 14px;
+      backdrop-filter: blur(7px);
+      min-width: 90px
+    }
+
+    .small {
+      font-size: 10px;
+      letter-spacing: 1.5px;
+      opacity: .8;
+      font-weight: 700
+    }
+
+    .value {
+      font-size: 24px;
+      font-weight: 900;
+      margin-top: 3px
+    }
+
+    #speedPanel {
+      position: absolute;
+      right: 18px;
+      bottom: 20px;
+      text-align: right
+    }
+
+    #sensitivityBox {
+      position: absolute;
+      left: 16px;
+      bottom: 105px;
+      background: #101923a8;
+      border: 1px solid #ffffff30;
+      border-radius: 12px;
+      padding: 9px 12px;
+      pointer-events: auto;
+      width: 150px;
+      backdrop-filter: blur(7px)
+    }
+
+    #sensitivityBox label {
+      font-size: 10px;
+      letter-spacing: 1px;
+      font-weight: 800;
+      display: flex;
+      justify-content: space-between
+    }
+
+    #sensitivity {
+      width: 100%;
+      accent-color: #ff7046;
+      margin: 8px 0 0
+    }
+
+    #speed {
+      font-size: 44px;
+      line-height: 1;
+      font-weight: 900
+    }
+
+    #unit {
+      font-size: 11px;
+      letter-spacing: 2px
+    }
+
+    #hint {
+      position: absolute;
+      top: 92px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      white-space: nowrap;
+      background: #10192380;
+      padding: 8px 12px;
+      border-radius: 20px
+    }
+
+    #controls {
+      position: fixed;
+      bottom: 24px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none
+    }
+
+    .cluster {
+      display: flex;
+      gap: 12px;
+      pointer-events: auto
+    }
+
+    .ctrl {
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      border: 1px solid #ffffff70;
+      background: #1019238c;
+      color: #fff;
+      font-size: 25px;
+      font-weight: bold;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 5px 18px #0003;
+      touch-action: none
+    }
+
+    .ctrl:active {
+      background: #ffffff55;
+      transform: scale(.96)
+    }
+
+    #gas {
+      width: 76px;
+      height: 76px;
+      background: #e65c329c;
+      font-size: 13px;
+      letter-spacing: 1px
+    }
+
+    #brake {
+      background: #203b589c;
+      font-size: 12px
+    }
+
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(#0b182555, #07111bcc);
+      color: #fff;
+      z-index: 5
+    }
+
+    .modal {
+      width: min(90%, 390px);
+      padding: 28px 24px;
+      border-radius: 22px;
+      text-align: center;
+      background: #101b27eF;
+      border: 1px solid #ffffff30;
+      box-shadow: 0 20px 70px #0008
+    }
+
+    .modal h1 {
+      margin: 0 0 8px;
+      font-size: 32px;
+      letter-spacing: 1px
+    }
+
+    .modal p {
+      color: #c6d3dc;
+      line-height: 1.5;
+      font-size: 14px
+    }
+
+    .start {
+      border: 0;
+      border-radius: 30px;
+      padding: 14px 28px;
+      background: #ff7046;
+      color: white;
+      font-weight: 900;
+      font-size: 15px;
+      letter-spacing: 1px;
+      margin-top: 10px
+    }
+
+    #toast {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 30px;
+      font-weight: 900;
+      opacity: 0;
+      transition: opacity .2s
+    }
+
+    @media(min-width:800px) {
+      #controls {
+        opacity: .72
+      }
+
+      .ctrl {
+        width: 58px;
+        height: 58px
+      }
+
+      #hint {
+        top: 100px
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="game"></div>
+  <div id="hud">
+    <div class="top">
+      <div class="panel">
+        <div class="small">DISTANCE</div>
+        <div class="value"><span id="distance">0.0</span><span style="font-size:12px"> KM</span></div>
+      </div>
+      <div class="panel" style="text-align:right">
+        <div class="small">COINS</div>
+        <div class="value" id="coinCount">0</div>
+      </div>
+      <div class="panel" style="text-align:right">
+        <div class="small">BEST</div>
+        <div class="value" id="best">0.0</div>
+      </div>
+    </div>
+    <div id="hint">A / D or ← / → to steer · W / ↑ to accelerate</div>
+    <div id="speedPanel">
+      <div id="speed">0</div>
+      <div id="unit">KM/H</div>
+    </div>
+    <div id="sensitivityBox"><label>STEERING <span id="sensValue">70%</span></label><input id="sensitivity" type="range"
+        min="30" max="150" value="70"></div>
+    <div id="toast">NICE!</div>
+  </div>
+  <div id="controls">
+    <div class="cluster">
+      <button class="ctrl" id="left" aria-label="Steer left">◀</button>
+      <button class="ctrl" id="right" aria-label="Steer right">▶</button>
+    </div>
+    <div class="cluster">
+      <button class="ctrl" id="brake">BRAKE</button>
+      <button class="ctrl" id="gas">GO</button>
+    </div>
+  </div>
+  <div id="overlay">
+    <div class="modal">
+      <div style="font-size:42px;margin-bottom:8px">🏁</div>
+      <h1>FOREST RUN</h1>
+      <p>A tiny low-poly 3D drive through the forest.<br>Steer around the road and enjoy the ride.</p>
+      <p style="font-size:12px">Keyboard: A/D or ←/→ · Accelerate: W/↑ · Brake: S/↓</p>
+      <p style="font-size:11px">Collect the gold coins on the road!</p>
+      <button class="start" id="start">START DRIVING</button>
+    </div>
+  </div>
+  <script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const mount = document.getElementById('game');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8fc9ee);
+    scene.fog = new THREE.Fog(0x9fc9df, 38, 175);
+
+    const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 300);
+    camera.position.set(0, 5.5, 10.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    mount.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xdaf1ff, 0x526342, 2.0));
+    const sun = new THREE.DirectionalLight(0xffefcf, 2.7);
+    sun.position.set(-18, 30, 14);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
+    sun.shadow.camera.top = 35; sun.shadow.camera.bottom = -35;
+    scene.add(sun);
+
+    const mat = (color, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+    const grassMat = mat(0x78945b), roadMat = mat(0x55595b), edgeMat = mat(0xc8b58c);
+    const lineMat = mat(0xe9e0c7), darkMat = mat(0x20252a), tireMat = mat(0x111417);
+    const world = new THREE.Group(); scene.add(world);
+
+    // Ground and long road
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), grassMat);
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.12; ground.receiveShadow = true; world.add(ground);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(10, 360), roadMat);
+    road.rotation.x = -Math.PI / 2; road.position.set(0, 0, -145); road.receiveShadow = true; world.add(road);
+    for (const x of [-5.15, 5.15]) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(.3, .12, 360), edgeMat);
+      edge.position.set(x, .02, -145); edge.receiveShadow = true; world.add(edge);
+    }
+    for (let z = 20; z > -320; z -= 9) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(.13, .025, 3.6), lineMat);
+      dash.position.set(0, .025, z); world.add(dash);
+    }
+
+    // Low-poly trees, rocks and distant mountain shapes
+    const treeGroup = new THREE.Group(); world.add(treeGroup);
+    function makeTree(x, z, scale = 1) {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(scale);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.18, .28, 2.0, 5), mat(0x594334));
+      trunk.position.y = 1; trunk.castShadow = true; g.add(trunk);
+      const colors = [0x29483d, 0x355b49, 0x496a50];
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(1.25 - i * .18, 2.5, 5), mat(colors[i]));
+        cone.position.y = 2.1 + i * .95; cone.rotation.y = .3 * i; cone.castShadow = true; g.add(cone);
+      }
+      treeGroup.add(g);
+    }
+    function makeRock(x, z, s = 1) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), mat(0x777b72));
+      rock.position.set(x, .45 * s, z); rock.scale.set(1.5 * s, .8 * s, 1.1 * s); rock.rotation.set(.2, .7, .15); rock.castShadow = true; treeGroup.add(rock);
+    }
+    for (let z = 24; z > -310; z -= 8) {
+      const spread = 8 + Math.random() * 13;
+      makeTree(-spread, z - Math.random() * 5, .65 + Math.random() * .8);
+      makeTree(spread + Math.random() * 4, z - Math.random() * 5, .7 + Math.random() * .9);
+      if (Math.random() > .58) { makeRock(-7 - Math.random() * 4, z - 3, .5 + Math.random() * .8); makeRock(7 + Math.random() * 4, z - 6, .5 + Math.random() * .7); }
+    }
+    // Distant mountain silhouettes
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(9 + Math.random() * 8, 15 + Math.random() * 14, 5), mat(i % 2 ? 0x82999a : 0x91a6a2));
+      m.position.set((i - 9) * 17, 5, -95 - Math.random() * 25); m.rotation.y = Math.random(); scene.add(m);
+    }
+
+    // Load a separate GLB car model from public/games/models/sports-car.glb
+    const car = new THREE.Group(); scene.add(car);
+    car.position.set(0, 0, 3.5);
+    let wheels = [];
+    const loader = new GLTFLoader();
+    loader.load('./models/sports-car.glb', gltf => {
+      const model = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      model.position.sub(center);
+      // model.rotation.y = Math.PI / ;
+      // Model is expected to have its long axis along Z. Scale to about 3.3 world units.
+      const longest = Math.max(size.x, size.y, size.z);
+      model.scale.setScalar(3.35 / longest);
+      // Keep the wheels on the ground and center the model around the car origin.
+      const scaledBounds = new THREE.Box3().setFromObject(model);
+      model.position.y -= scaledBounds.min.y;
+      model.traverse(child => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
+      car.add(model);
+    }, undefined, err => {
+      console.warn('Car model not found. Download sports-car.glb into public/games/models/.', err);
+      // Fallback visual if the separate GLB has not been copied into the models folder yet.
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(.72, .95, 5, 10), mat(0xc92725, .45));
+      body.rotation.x = Math.PI / 2; body.scale.set(1, .72, 1.7); body.position.y = .72; body.castShadow = true; car.add(body);
+      const cabin = new THREE.Mesh(new THREE.SphereGeometry(.67, 10, 7), mat(0x24404b, .3));
+      cabin.scale.set(1, .55, 1.0); cabin.position.set(0, 1.25, -.2); cabin.castShadow = true; car.add(cabin);
+    });
+
+    // Roadside props scroll toward camera to create endless drive
+    const obstacles = [];
+    const glass = mat(0x90c4d4, .25);
+    function box(parent, width, height, depth, material, x, y, z) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      parent.add(mesh);
+      return mesh;
+    }
+    function spawnObstacle(z) {
+      const isRock = Math.random() > .45;
+      const x = (Math.random() - .5) * 6.6;
+      let obj;
+      if (isRock) {
+        obj = new THREE.Mesh(new THREE.DodecahedronGeometry(.65, 0), mat(0x777b72));
+        obj.scale.set(1.1, .8, 1.2); obj.position.set(x, .55, z); obj.castShadow = true;
+      } else {
+        obj = new THREE.Group(); obj.position.set(x, 0, z);
+        const body = box(obj, 1.2, .65, 2.0, mat([0x315d8a, 0x9b3b2f, 0xaaa35b][Math.floor(Math.random() * 3)]), 0, .65, 0);
+        box(obj, 1, .45, .8, glass, 0, 1.1, -.15);
+        for (const wx of [-.62, .62]) for (const wz of [-.6, .6]) {
+          const wh = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .16, 8), tireMat);
+          wh.rotation.z = Math.PI / 2; wh.position.set(wx, .28, wz); obj.add(wh);
+        }
+      }
+      world.add(obj); obstacles.push({ obj, x, z, kind: isRock ? 'rock' : 'car' });
+    }
+    for (let i = 0; i < 9; i++) spawnObstacle(-35 - i * 32);
+
+    // Collectible gold coins placed along the road
+    const coins = [];
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xffc928, metalness: .72, roughness: .25, emissive: 0x5a3500, emissiveIntensity: .25 });
+    const coinGeo = new THREE.TorusGeometry(.42, .13, 8, 16);
+    function spawnCoin(z) {
+      const mesh = new THREE.Mesh(coinGeo, goldMat);
+      mesh.position.set((Math.random() - .5) * 5.8, 1.05, z);
+      mesh.rotation.y = Math.PI / 2; mesh.castShadow = true; world.add(mesh);
+      coins.push({ mesh, collected: false });
+    }
+    for (let i = 0; i < 18; i++)spawnCoin(-20 - i * 17);
+
+    // Web Audio sounds: generated locally, no audio files required
+    let audioCtx = null, engineOsc = null, engineGain = null, engineFilter = null;
+    function initAudio() {
+      if (audioCtx) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      engineOsc = audioCtx.createOscillator(); engineOsc.type = 'sawtooth';
+      engineFilter = audioCtx.createBiquadFilter(); engineFilter.type = 'lowpass'; engineFilter.frequency.value = 230;
+      engineGain = audioCtx.createGain(); engineGain.gain.value = 0;
+      engineOsc.connect(engineFilter); engineFilter.connect(engineGain); engineGain.connect(audioCtx.destination); engineOsc.start();
+    }
+    function updateEngineSound() {
+      if (!audioCtx || !engineOsc) return;
+      const t = audioCtx.currentTime;
+      engineOsc.frequency.setTargetAtTime(48 + speed * 3.1, t, .08);
+      engineFilter.frequency.setTargetAtTime(130 + speed * 17, t, .1);
+      engineGain.gain.setTargetAtTime(running ? 0.035 : 0, t, .12);
+    }
+    function tone(freq, duration, type = 'sine', volume = .12, slide = 0) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), audioCtx.currentTime + duration);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + duration);
+      osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + duration);
+    }
+    function coinSound() { tone(880, .11, 'sine', .13, 350); setTimeout(() => tone(1320, .16, 'sine', .09, 180), 70); }
+    function crashSound() { tone(125, .45, 'sawtooth', .2, -75); tone(68, .5, 'triangle', .15, -30); }
+    function brakeSound() { tone(190, .08, 'square', .025, -80); }
+
+    let sensitivity = 0.70;
+    const sensInput = document.getElementById('sensitivity');
+    sensInput.addEventListener('input', () => { sensitivity = Number(sensInput.value) / 100; document.getElementById('sensValue').textContent = sensInput.value + '%'; });
+    let coinCount = 0;
+    const coinCountEl = document.getElementById('coinCount');
+
+    let speed = 0, distance = 0, running = false, crashed = false, steer = 0;
+    const keys = { left: false, right: false, gas: false, brake: false };
+    const bestKey = 'forestRunBest';
+    let best = Number(localStorage.getItem(bestKey) || 0);
+    document.getElementById('best').textContent = best.toFixed(1);
+    const speedEl = document.getElementById('speed'), distEl = document.getElementById('distance');
+    function setKey(k, v) { keys[k] = v; }
+    addEventListener('keydown', e => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') setKey('left', true);
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') setKey('right', true);
+      if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') setKey('gas', true);
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') setKey('brake', true);
+    });
+    addEventListener('keyup', e => {
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') setKey('left', false);
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') setKey('right', false);
+      if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') setKey('gas', false);
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') setKey('brake', false);
+    });
+    function bindHold(id, key) {
+      const el = document.getElementById(id);
+      const on = e => { e.preventDefault(); setKey(key, true); };
+      const off = e => { e.preventDefault(); setKey(key, false); };
+      el.addEventListener('pointerdown', on);
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, off));
+    }
+    bindHold('left', 'left'); bindHold('right', 'right'); bindHold('gas', 'gas'); bindHold('brake', 'brake');
+
+    function endGame() {
+      crashed = true; running = false; updateEngineSound(); crashSound();
+      document.getElementById('overlay').style.display = 'flex';
+      document.querySelector('.modal').innerHTML = `<div style="font-size:42px">💥</div><h1>CRASHED!</h1><p>You drove ${distance.toFixed(1)} km.<br>Best distance: ${best.toFixed(1)} km</p><button class="start" id="restart">DRIVE AGAIN</button>`;
+      document.getElementById('restart').addEventListener('click', resetGame);
+    }
+    function resetGame() {
+      initAudio(); if (audioCtx.state === 'suspended') audioCtx.resume();
+      speed = 0; distance = 0; steer = 0; crashed = false; running = true; coinCount = 0; coinCountEl.textContent = '0';
+      car.position.x = 0; car.rotation.z = 0;
+      obstacles.forEach((o, i) => { o.obj.position.z = -35 - i * 32; o.z = o.obj.position.z; o.x = o.obj.position.x; });
+      document.getElementById('overlay').style.display = 'none';
+      document.querySelector('.modal').innerHTML = '';
+    }
+    document.getElementById('start').addEventListener('click', resetGame);
+
+    // Camera follow smoothing
+    const clock = new THREE.Clock();
+    function update(dt) {
+      if (running) {
+        const targetSpeed = keys.gas ? 38 : keys.brake ? 5 : 22;
+        speed = THREE.MathUtils.damp(speed, targetSpeed, keys.gas ? 1.7 : 2.2, dt);
+        if (keys.left && !keys.right) steer = THREE.MathUtils.damp(steer, -1, 5, dt);
+        else if (keys.right && !keys.left) steer = THREE.MathUtils.damp(steer, 1, 5, dt);
+        else steer = THREE.MathUtils.damp(steer, 0, 4, dt);
+        car.position.x += steer * speed * .15 * sensitivity * dt;
+        car.position.x = THREE.MathUtils.clamp(car.position.x, -4.0, 4.0);
+        car.rotation.z = THREE.MathUtils.damp(car.rotation.z, -steer * .13, 5, dt);
+        wheels.forEach(w => w.rotation.x -= speed * dt * 1.6);
+        updateEngineSound();
+        if (keys.brake && speed > 8 && Math.random() < .08) brakeSound();
+        const move = speed * dt * .85;
+        distance += move / 1000;
+        distEl.textContent = distance.toFixed(1);
+        speedEl.textContent = Math.round(speed * 2.4);
+        // Move environment toward player
+        for (const obj of treeGroup.children) { obj.position.z += move; }
+        for (const c of coins) {
+          if (c.collected) continue;
+          c.mesh.position.z += move;
+          c.mesh.rotation.z += dt * 3.8;
+          c.mesh.rotation.y += dt * 1.6;
+          if (c.mesh.position.z > 8) { c.mesh.position.z = -285 - Math.random() * 45; c.mesh.position.x = (Math.random() - .5) * 5.8; }
+          if (Math.abs(car.position.x - c.mesh.position.x) < 1.05 && Math.abs(car.position.z - c.mesh.position.z) < 1.65) {
+            c.collected = true; c.mesh.visible = false; coinCount++; coinCountEl.textContent = coinCount; coinSound();
+            setTimeout(() => { c.collected = false; c.mesh.visible = true; c.mesh.position.z = -260 - Math.random() * 70; c.mesh.position.x = (Math.random() - .5) * 5.8; }, 250);
+          }
+        }
+        for (const o of obstacles) {
+          o.obj.position.z += move;
+          if (o.obj.position.z > 8) {
+            o.obj.position.z = -250 - Math.random() * 80;
+            if (o.kind === 'car' || o.kind === 'rock') o.obj.position.x = (Math.random() - .5) * 6.5;
+          }
+          // Collision only with obstacle cars/rocks in road
+          const dx = Math.abs(car.position.x - o.obj.position.x);
+          const dz = Math.abs(car.position.z - o.obj.position.z);
+          if (dx < (o.kind === 'car' ? 1.25 : 1.0) && dz < (o.kind === 'car' ? 1.7 : 1.15)) { endGame(); break; }
+        }
+        if (distance > best) { best = distance; localStorage.setItem(bestKey, best); document.getElementById('best').textContent = best.toFixed(1); }
+      }
+      // Follow camera, slight steering lean
+      const desired = new THREE.Vector3(car.position.x * .48, 5.2, 10.5);
+      camera.position.lerp(desired, 1 - Math.exp(-3 * dt));
+      camera.lookAt(car.position.x * .25, 1.0, -7);
+    }
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), .04);
+      update(dt);
+      renderer.render(scene, camera);
+    }
+    animate();
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+    });
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,562 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bubble Shooter - PlayVault</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:#101322;color:white;
+  font-family:Arial,sans-serif;
+  min-height:100vh;padding:15px;
+}
+header{
+  max-width:900px;margin:auto;
+  display:flex;justify-content:space-between;
+  align-items:center;margin-bottom:18px;
+}
+.logo{font-size:23px;font-weight:bold;color:#a78bfa}
+button{
+  border:0;padding:10px 14px;border-radius:9px;
+  background:#7c3aed;color:white;font-weight:bold;
+  cursor:pointer;
+}
+.game-layout{
+  max-width:900px;margin:auto;
+  display:grid;grid-template-columns:minmax(0,1fr) 170px;
+  gap:15px;align-items:start;
+}
+.game-box{
+  background:#1b2034;border:1px solid #343b59;
+  border-radius:15px;padding:8px;overflow:hidden;
+}
+canvas{
+  width:auto;height:auto;max-width:100%;
+  max-height:calc(100vh - 180px);
+  margin:auto;display:block;
+  border-radius:10px;background:#11182c;
+  touch-action:none;
+}
+.sidebar{
+  background:#1b2034;border:1px solid #343b59;
+  padding:15px;border-radius:15px;
+}
+.stat{
+  background:#252c45;padding:13px;
+  border-radius:10px;margin-bottom:12px;
+}
+.stat small{color:#aab2ce}
+.stat h2{font-size:25px;margin-top:6px}
+.power{
+  width:100%;margin-top:9px;background:#4f46e5;
+}
+.power:disabled{opacity:.35;cursor:not-allowed}
+.controls{
+  display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;
+}
+.controls button{flex:1}
+.note{font-size:12px;color:#9ca3af;margin-top:14px;line-height:1.5}
+@media(max-width:600px){
+  body{padding:9px;overflow:auto}
+  header{margin-bottom:10px}
+  .game-layout{grid-template-columns:1fr;gap:10px}
+  .sidebar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px}
+  .stat{margin:0;padding:10px}
+  .stat h2{font-size:21px}
+  .power{margin-top:7px}
+  .sidebar .note{grid-column:1/-1}
+  .game-box{padding:4px}
+  canvas{width:100%;max-height:none}
+}
+@media(min-width:601px){
+  body{overflow:hidden}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <div class="logo">🎯 PlayVault</div>
+  <button id="soundBtn">🔊 Sound ON</button>
+</header>
+
+<div class="game-layout">
+  <div class="game-box">
+    <canvas id="game" width="480" height="640"></canvas>
+    <div class="controls">
+      <button onclick="restart()">↻ Restart</button>
+      <button onclick="useBomb()" id="bombBtn">💣 Bomb (0)</button>
+      <button onclick="useRainbow()" id="rainbowBtn">🌈 Rainbow (0)</button>
+    </div>
+  </div>
+
+  <aside class="sidebar">
+    <div class="stat">
+      <small>LIVE SCORE</small>
+      <h2 id="score">0</h2>
+    </div>
+    <div class="stat">
+      <small>🏆 HIGHEST SCORE</small>
+      <h2 id="best">0</h2>
+    </div>
+    <div class="stat">
+      <small>NEXT BUBBLE</small>
+      <h2 id="nextColor">🔴</h2>
+    </div>
+    <div class="stat">
+      <small>LEVEL</small>
+      <h2 id="level">1</h2>
+    </div>
+    <p class="note">
+      Match 3 or more bubbles of the same colour.
+      Use Bomb and Rainbow powers to clear difficult groups.
+    </p>
+  </aside>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+const W=480,H=640;
+const R=20;
+const COLORS=["#ff4d6d","#38bdf8","#facc15","#a78bfa","#34d399"];
+const EMOJI=["🔴","🔵","🟡","🟣","🟢"];
+
+const COLS=9, ROWS=13;
+let grid=[];
+let score=0;
+let best=Number(localStorage.getItem("pvBubbleBest")||0);
+let level=1;
+let current=0,next=0;
+let projectile=null;
+let aim={x:240,y:100};
+let gameOver=false;
+let soundOn=true;
+let bombs=1,rainbows=1;
+let shotsSinceRow=0;
+let rowShiftStart=null;
+let rainbowShot=false;
+let audioCtx=null;
+
+document.getElementById("best").textContent=best;
+
+function playSound(freq=500,duration=.09,type="sine"){
+  if(!soundOn)return;
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==="suspended")audioCtx.resume();
+    const osc=audioCtx.createOscillator();
+    const gain=audioCtx.createGain();
+    osc.type=type;
+    osc.frequency.value=freq;
+    gain.gain.setValueAtTime(.12,audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);
+    osc.connect(gain);gain.connect(audioCtx.destination);
+    osc.start();osc.stop(audioCtx.currentTime+duration);
+  }catch(e){}
+}
+
+document.getElementById("soundBtn").onclick=()=>{
+  soundOn=!soundOn;
+  document.getElementById("soundBtn").textContent=soundOn?"🔊 Sound ON":"🔇 Sound OFF";
+};
+
+function cellPos(r,c){
+  return {x:24+c*48+(r%2)*24,y:30+r*42};
+}
+
+function valid(r,c){
+  return r>=0&&r<ROWS&&c>=0&&c<COLS;
+}
+
+function neighbors(r,c){
+  const offsets=r%2===0
+    ?[[-1,-1],[-1,0],[0,-1],[0,1],[1,-1],[1,0]]
+    :[[-1,0],[-1,1],[0,-1],[0,1],[1,0],[1,1]];
+  return offsets.map(([dr,dc])=>[r+dr,c+dc]).filter(([rr,cc])=>valid(rr,cc));
+}
+
+function randomColor(){
+  return Math.floor(Math.random()*COLORS.length);
+}
+
+function initGrid(){
+  grid=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  for(let r=0;r<5;r++){
+    for(let c=0;c<COLS;c++){
+      if(r>3&&Math.random()<.12)continue;
+      grid[r][c]=randomColor();
+    }
+  }
+}
+
+function resetBubble(){
+  current=next;
+  next=randomColor();
+  document.getElementById("nextColor").textContent=EMOJI[next];
+}
+
+function updateUI(){
+  document.getElementById("score").textContent=score;
+  document.getElementById("best").textContent=best;
+  document.getElementById("level").textContent=level;
+  document.getElementById("bombBtn").textContent="💣 Bomb ("+bombs+")";
+  document.getElementById("rainbowBtn").textContent="🌈 Rainbow ("+rainbows+")";
+  document.getElementById("bombBtn").disabled=bombs<=0||gameOver;
+  document.getElementById("rainbowBtn").disabled=rainbows<=0||gameOver;
+}
+
+function addScore(points){
+  score+=points;
+  if(score>best){
+    best=score;
+    localStorage.setItem("pvBubbleBest",best);
+  }
+  level=Math.floor(score/500)+1;
+  if(score>0&&score%500<points){
+    bombs++;
+    rainbows++;
+    playSound(900,.2,"triangle");
+  }
+  updateUI();
+}
+
+function restart(){
+  score=0;level=1;
+  bombs=1;rainbows=1;
+  shotsSinceRow=0;
+  rowShiftStart=null;
+  projectile=null;gameOver=false;
+  rainbowShot=false;
+  aim={x:240,y:100};
+  initGrid();
+  resetBubble();
+  updateUI();
+}
+
+function getCluster(r,c,color,visited=new Set()){
+  const key=r+","+c;
+  if(visited.has(key)||!valid(r,c)||grid[r][c]===null)return [];
+  if(color!==-1&&grid[r][c]!==color)return [];
+  visited.add(key);
+  let result=[[r,c]];
+  for(const [rr,cc] of neighbors(r,c)){
+    result=result.concat(getCluster(rr,cc,color,visited));
+  }
+  return result;
+}
+
+function removeFloating(){
+  let connected=new Set();
+  for(let c=0;c<COLS;c++){
+    if(grid[0][c]!==null){
+      const group=getCluster(0,c,-1);
+      group.forEach(([r,cc])=>connected.add(r+","+cc));
+    }
+  }
+  let removed=0;
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      if(grid[r][c]!==null&&!connected.has(r+","+c)){
+        grid[r][c]=null;removed++;
+      }
+    }
+  }
+  if(removed)addScore(removed);
+}
+
+function hasBubbleInDangerZone(){
+  return grid[ROWS-2].some(v=>v!==null)||grid[ROWS-1].some(v=>v!==null);
+}
+
+function addTopRow(){
+  const shifted=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  for(let r=0;r<ROWS-1;r++){
+    shifted[r+1]=grid[r].slice();
+  }
+  shifted[0]=Array.from({length:COLS},()=>randomColor());
+  grid=shifted;
+  rowShiftStart=performance.now();
+}
+
+function findEmptyCell(x,y){
+  let bestCell=null,min=Infinity;
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      if(grid[r][c]!==null)continue;
+      const p=cellPos(r,c);
+      const d=Math.hypot(p.x-x,p.y-y);
+      if(d<min){min=d;bestCell={r,c};}
+    }
+  }
+  return bestCell;
+}
+
+function shoot(isRainbow=false){
+  if(projectile||gameOver)return false;
+  const dx=aim.x-240,dy=aim.y-590;
+  const len=Math.hypot(dx,dy)||1;
+  if(dy>=-15)return false;
+  projectile={
+    x:240,y:590,
+    vx:dx/len*9,vy:dy/len*9,
+    color:current
+  };
+  rainbowShot=isRainbow;
+  playSound(420,.08,"triangle");
+  return true;
+}
+
+function placeBubble(x,y,color,isRainbow=false){
+  const cell=findEmptyCell(x,y);
+  if(!cell){endGame();return;}
+  const {r,c}=cell;
+  grid[r][c]=color;
+  let removed=0;
+  if(isRainbow){
+    let groups=[];
+    for(let rr=0;rr<ROWS;rr++){
+      for(let cc=0;cc<COLS;cc++){
+        if(grid[rr][cc]!==null){
+          const g=getCluster(rr,cc,-1);
+          if(g.length>=3)groups.push(g);
+        }
+      }
+    }
+    const unique=new Set();
+    groups.forEach(g=>g.forEach(([rr,cc])=>unique.add(rr+","+cc)));
+    unique.forEach(key=>{
+      const [rr,cc]=key.split(",").map(Number);
+      if(grid[rr][cc]!==null){grid[rr][cc]=null;removed++;}
+    });
+  }else{
+    const group=getCluster(r,c,color);
+    if(group.length>=3){
+      group.forEach(([rr,cc])=>{grid[rr][cc]=null;});
+      removed=group.length;
+    }
+  }
+  if(removed){
+    addScore(removed);
+    playSound(700,.15,"sine");
+    removeFloating();
+  }else{
+    playSound(250,.08);
+  }
+
+  if(hasBubbleInDangerZone()){
+    endGame();
+    return;
+  }
+
+  if(grid.every(row=>row.every(v=>v===null))){
+    level++;
+    initGrid();
+  }
+
+  shotsSinceRow++;
+  if(shotsSinceRow>=5){
+    shotsSinceRow=0;
+    addTopRow();
+    if(hasBubbleInDangerZone()){
+      endGame();
+      return;
+    }
+  }
+  resetBubble();
+}
+
+function endGame(){
+  gameOver=true;
+  updateUI();
+  playSound(130,.5,"sawtooth");
+}
+
+function useBomb(){
+  if(bombs<=0||gameOver||projectile)return;
+  bombs--;
+  let target=null,min=Infinity;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    if(grid[r][c]===null)continue;
+    const p=cellPos(r,c),d=Math.hypot(p.x-240,p.y-300);
+    if(d<min){min=d;target={r,c};}
+  }
+  if(target){
+    const p=cellPos(target.r,target.c);
+    let count=0;
+    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+      if(grid[r][c]!==null){
+        const q=cellPos(r,c);
+        if(Math.hypot(q.x-p.x,q.y-p.y)<85){
+          grid[r][c]=null;count++;
+        }
+      }
+    }
+    addScore(count);
+    removeFloating();
+    playSound(100,.3,"sawtooth");
+  }
+  updateUI();
+}
+
+function useRainbow(){
+  if(rainbows<=0||gameOver||projectile)return;
+  if(shoot(true)){
+    rainbows--;
+    updateUI();
+  }
+}
+
+function pointerPosition(e){
+  const rect=canvas.getBoundingClientRect();
+  return {
+    x:(e.clientX-rect.left)*W/rect.width,
+    y:(e.clientY-rect.top)*H/rect.height
+  };
+}
+
+canvas.addEventListener("pointermove",e=>{
+  const p=pointerPosition(e);
+  aim={x:p.x,y:Math.min(p.y,580)};
+});
+
+canvas.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  const p=pointerPosition(e);
+  aim={x:p.x,y:Math.min(p.y,580)};
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointerup",e=>{
+  e.preventDefault();
+  const p=pointerPosition(e);
+  aim={x:p.x,y:Math.min(p.y,580)};
+  shoot();
+});
+
+function update(){
+  if(projectile){
+    const b=projectile;
+    b.x+=b.vx;b.y+=b.vy;
+    if(b.x<R||b.x>W-R)b.vx*=-1;
+    let hit=b.y<R+10;
+    for(let r=0;r<ROWS&&!hit;r++){
+      for(let c=0;c<COLS;c++){
+        if(grid[r][c]===null)continue;
+        const p=cellPos(r,c);
+        if(Math.hypot(p.x-b.x,p.y-b.y)<R*2-2){hit=true;break;}
+      }
+    }
+    if(hit){
+      const wasRainbow=rainbowShot;
+      rainbowShot=false;
+      projectile=null;
+      placeBubble(b.x,b.y,b.color,wasRainbow);
+    }
+  }
+}
+
+function drawBubble(x,y,color,r=R){
+  const g=ctx.createRadialGradient(x-r*.35,y-r*.4,2,x,y,r);
+  g.addColorStop(0,"#ffffff");
+  g.addColorStop(.22,COLORS[color]);
+  g.addColorStop(1,"#111827");
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fillStyle=g;ctx.fill();
+  ctx.strokeStyle="rgba(255,255,255,.35)";
+  ctx.lineWidth=1.5;ctx.stroke();
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#11182c";ctx.fillRect(0,0,W,H);
+
+  // Play field
+  ctx.strokeStyle="rgba(148,163,184,.10)";
+  ctx.strokeRect(5,5,W-10,H-10);
+
+  let shiftProgress=1;
+  if(rowShiftStart!==null){
+    shiftProgress=Math.min((performance.now()-rowShiftStart)/630,1);
+    if(shiftProgress>=1)rowShiftStart=null;
+  }
+  const eased=1-Math.pow(1-shiftProgress,3);
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    if(grid[r][c]===null)continue;
+    const p=cellPos(r,c);
+    if(rowShiftStart!==null){
+      if(r===0){
+        drawBubble(p.x,p.y-42*(1-eased),grid[r][c]);
+      }else{
+        const old=cellPos(r-1,c);
+        drawBubble(
+          old.x+(p.x-old.x)*eased,
+          old.y+(p.y-old.y)*eased,
+          grid[r][c]
+        );
+      }
+    }else{
+      drawBubble(p.x,p.y,grid[r][c]);
+    }
+  }
+
+  // Aim line
+  if(!projectile&&!gameOver){
+    let dx=aim.x-240,dy=aim.y-590;
+    let len=Math.hypot(dx,dy)||1;
+    dx/=len;dy/=len;
+    if(dy<0){
+      ctx.setLineDash([6,8]);
+      ctx.strokeStyle="rgba(255,255,255,.6)";
+      ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(240,590);
+      let x=240,y=590;
+      for(let i=0;i<45;i++){
+        x+=dx*9;y+=dy*9;
+        if(x<R||x>W-R){dx*=-1;x=Math.max(R,Math.min(W-R,x));}
+        if(y<30)break;
+        ctx.lineTo(x,y);
+      }
+      ctx.stroke();ctx.setLineDash([]);
+    }
+  }
+
+  // Shooter
+  ctx.fillStyle="#64748b";
+  ctx.beginPath();ctx.arc(240,590,27,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#334155";
+  ctx.fillRect(225,580,30,28);
+
+  if(!projectile)drawBubble(240,590,current);
+  else drawBubble(projectile.x,projectile.y,projectile.color);
+
+  if(gameOver){
+    ctx.fillStyle="rgba(5,8,20,.82)";
+    ctx.fillRect(0,0,W,H);
+    ctx.textAlign="center";
+    ctx.fillStyle="white";
+    ctx.font="bold 36px Arial";
+    ctx.fillText("GAME OVER",240,280);
+    ctx.font="20px Arial";
+    ctx.fillText("Score: "+score,240,325);
+    ctx.font="16px Arial";
+    ctx.fillText("Tap Restart to play again",240,365);
+  }
+}
+
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+restart();
+loop();
+</script>
+</body>
+</html>

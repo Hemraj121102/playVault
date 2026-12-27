@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+
+.banner{
+    background-image: url("/banner/banner.webp");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover;
+}
+.side_bar{
+    transition: all 0.7s ;
+}
