@@ -3,29 +3,88 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Canvas Dodge Game</title>
+    <title>Sky Balloon Dodge</title>
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             margin: 0;
-            padding: 0;
+            padding: 12px;
             background-color: #222;
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
-            overflow: hidden;
+            min-height: 100vh;
+            min-height: 100dvh;
             font-family: sans-serif;
+            color: #fff;
         }
+
+        .game {
+            width: min(100%, 800px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
         canvas {
-            background-color: #111;
+            display: block;
+            width: 100%;
+            height: auto;
+            max-height: calc(100dvh - 60px);
+            background-color: #87ceeb;
             border: 4px solid #fff;
             box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            touch-action: none;
+        }
+
+        .control-hint {
+            margin: 0;
+            color: #fff;
+            font-size: 14px;
+            text-align: center;
+            text-shadow: 0 1px 3px #24506a;
+        }
+
+        @media (max-height: 480px) and (orientation: landscape) {
+            body {
+                padding: 6px;
+            }
+
+            .game {
+                flex-direction: row;
+                justify-content: center;
+                gap: 10px;
+            }
+
+            canvas {
+                width: auto;
+                height: calc(100dvh - 12px);
+                max-width: calc(100vw - 110px);
+                max-height: none;
+            }
+
+            .game {
+                gap: 4px;
+            }
+        }
+
+        @media (max-width: 600px) and (orientation: portrait) {
+            canvas {
+                height: 70dvh;
+                max-height: none;
+            }
         }
     </style>
 </head>
 <body>
-
-    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <main class="game">
+        <canvas id="gameCanvas" width="800" height="600" aria-label="Dodge the falling boxes game"></canvas>
+        <p class="control-hint">Drag with your mouse or touch to move. Use ← / → on keyboard. Music starts on first input.</p>
+    </main>
 
     <script>
         const canvas = document.getElementById('gameCanvas');
@@ -34,15 +93,76 @@
         // --- GAME STATE VARIABLES ---
         let score = 0;
         let gameOver = false;
+        let audioContext = null;
+        let musicTimer = null;
+        let musicNoteIndex = 0;
+        const musicNotes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46];
 
-        // Player properties
+        function startAudio() {
+            if (!audioContext) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContextClass) return;
+                audioContext = new AudioContextClass();
+            }
+
+            if (audioContext.state === 'suspended') {
+                audioContext.resume().then(startBackgroundMusic).catch((error) => {
+                    console.error('Unable to start game audio:', error);
+                });
+            } else {
+                startBackgroundMusic();
+            }
+        }
+
+        function startBackgroundMusic() {
+            if (musicTimer !== null) return;
+            playMusicNote();
+            musicTimer = window.setInterval(playMusicNote, 360);
+        }
+
+        function playMusicNote() {
+            if (!audioContext || audioContext.state !== 'running') return;
+
+            const now = audioContext.currentTime;
+            const oscillator = audioContext.createOscillator();
+            const envelope = audioContext.createGain();
+            oscillator.type = 'sine';
+            oscillator.frequency.value = musicNotes[musicNoteIndex];
+            musicNoteIndex = (musicNoteIndex + 1) % musicNotes.length;
+            envelope.gain.setValueAtTime(0.0001, now);
+            envelope.gain.exponentialRampToValueAtTime(0.025, now + 0.04);
+            envelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+            oscillator.connect(envelope);
+            envelope.connect(audioContext.destination);
+            oscillator.start(now);
+            oscillator.stop(now + 0.33);
+        }
+
+        function playPopSound() {
+            if (!audioContext || audioContext.state !== 'running') return;
+
+            const now = audioContext.currentTime;
+            const oscillator = audioContext.createOscillator();
+            const envelope = audioContext.createGain();
+            oscillator.type = 'triangle';
+            oscillator.frequency.setValueAtTime(320, now);
+            oscillator.frequency.exponentialRampToValueAtTime(75, now + 0.16);
+            envelope.gain.setValueAtTime(0.24, now);
+            envelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+            oscillator.connect(envelope);
+            envelope.connect(audioContext.destination);
+            oscillator.start(now);
+            oscillator.stop(now + 0.18);
+        }
+
+        // Player properties 
         const player = {
-            x: canvas.width / 2 - 25,
-            y: canvas.height - 70,
-            width: 50,
-            height: 50,
+            x: canvas.width / 2 - 30,
+            y: canvas.height - 80,
+            width: 60,
+            height: 60,
             speed: 8,
-            color: '#00FFCC'
+            color: '#FF3333'
         };
 
         // Keyboard Input Controller
@@ -55,9 +175,60 @@
         const enemies = [];
         const enemySpawnRate = 30; // Spawns an enemy every X frames
         let frameCount = 0;
+        const clouds = Array.from({ length: 7 }, (_, i) => ({
+            x: i * 140 + Math.random() * 50 - 40,
+            y: 55 + Math.random() * 250,
+            scale: 0.65 + Math.random() * 0.75,
+            speed: 0.35 + Math.random() * 0.55
+        }));
+
+        function resizeCanvas() {
+            const previousWidth = canvas.width;
+            const previousHeight = canvas.height;
+            const mobilePortrait = window.matchMedia('(max-width: 600px) and (orientation: portrait)').matches;
+            const resetAspect = !mobilePortrait && Math.abs(previousWidth / previousHeight - 4 / 3) > 0.01;
+            if (resetAspect) {
+                canvas.width = 800;
+                canvas.height = 600;
+            }
+
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            if (!width || !height || (!resetAspect && width === canvas.width && height === canvas.height)) return;
+
+            const scaleX = width / previousWidth;
+            const scaleY = height / previousHeight;
+            canvas.width = width;
+            canvas.height = height;
+
+            player.x *= scaleX;
+            player.width *= scaleX;
+            player.height *= scaleX;
+            player.speed *= scaleX;
+            player.y = height - 80 * (width / 800);
+
+            for (const enemy of enemies) {
+                enemy.x *= scaleX;
+                enemy.y *= scaleY;
+                enemy.width *= scaleX;
+                enemy.height *= scaleX;
+                enemy.speed *= scaleX;
+            }
+
+            for (const cloud of clouds) {
+                cloud.x *= scaleX;
+                cloud.y *= scaleY;
+                cloud.scale *= scaleX;
+                cloud.speed *= scaleX;
+            }
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
 
         // --- EVENT LISTENERS ---
         window.addEventListener('keydown', (e) => {
+            startAudio();
             if (e.key in keys) keys[e.key] = true;
             if (gameOver && e.key === ' ') restartGame();
         });
@@ -66,9 +237,43 @@
             if (e.key in keys) keys[e.key] = false;
         });
 
+        let isDragging = false;
+        canvas.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            startAudio();
+            if (gameOver) {
+                restartGame();
+                return;
+            }
+            isDragging = true;
+            movePlayerToPointer(e);
+            canvas.setPointerCapture(e.pointerId);
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            if (isDragging && !gameOver) movePlayerToPointer(e);
+        });
+
+        canvas.addEventListener('pointerup', () => {
+            isDragging = false;
+        });
+        canvas.addEventListener('pointercancel', () => {
+            isDragging = false;
+        });
+        canvas.addEventListener('lostpointercapture', () => {
+            isDragging = false;
+        });
+
+        function movePlayerToPointer(e) {
+            const bounds = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / canvas.clientWidth;
+            const pointerX = (e.clientX - bounds.left - canvas.clientLeft) * scaleX;
+            player.x = Math.max(0, Math.min(canvas.width - player.width, pointerX - player.width / 2));
+        }
+
         // --- GAME FUNCTIONS ---
         function spawnEnemy() {
-            const size = Math.random() * (40 - 20) + 20;
+            const size = (Math.random() * (40 - 20) + 20) * (canvas.width / 800);
             enemies.push({
                 x: Math.random() * (canvas.width - size),
                 y: -size,
@@ -96,6 +301,14 @@
                 spawnEnemy();
             }
 
+            for (const cloud of clouds) {
+                cloud.x -= cloud.speed;
+                if (cloud.x < -150 * cloud.scale) {
+                    cloud.x = canvas.width + 20;
+                    cloud.y = 45 + Math.random() * canvas.height * 0.45;
+                }
+            }
+
             for (let i = enemies.length - 1; i >= 0; i--) {
                 let e = enemies[i];
                 e.y += e.speed;
@@ -106,6 +319,8 @@
                     player.y < e.y + e.height &&
                     player.y + player.height > e.y) {
                     gameOver = true;
+                    playPopSound();
+                    break;
                 }
 
                 // Remove off-screen enemies to optimize performance
@@ -118,11 +333,15 @@
 
         function draw() {
             // Clear the entire canvas canvas area before rebuilding frame
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#87ceeb';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (const cloud of clouds) {
+                drawCloud(cloud);
+            }
 
             // 1. Render Player
-            ctx.fillStyle = player.color;
-            ctx.fillRect(player.x, player.y, player.width, player.height);
+            drawBalloon(player);
 
             // 2. Render Enemies
             for (let e of enemies) {
@@ -131,12 +350,12 @@
             }
 
             // 3. UI overlays (Scoreboard)
-            ctx.fillStyle = '#FFF';
+            ctx.fillStyle = '#173b55';
             ctx.font = '24px sans-serif';
             ctx.fillText(`Score: ${score}`, 20, 40);
 
             if (gameOver) {
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+                ctx.fillStyle = 'rgba(17, 47, 67, 0.72)';
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
 
                 ctx.fillStyle = '#FF3366';
@@ -146,9 +365,63 @@
 
                 ctx.fillStyle = '#FFF';
                 ctx.font = '20px sans-serif';
-                ctx.fillText('Press SPACEBAR to Restart', canvas.width / 2, canvas.height / 2 + 30);
+                ctx.fillText('Press SPACE or tap to restart', canvas.width / 2, canvas.height / 2 + 30);
                 ctx.textAlign = 'left'; // Reset alignment
             }
+        }
+
+        function drawCloud(cloud) {
+            ctx.save();
+            ctx.translate(cloud.x, cloud.y);
+            ctx.scale(cloud.scale, cloud.scale);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+            ctx.beginPath();
+            ctx.ellipse(45, 28, 38, 19, 0, 0, Math.PI * 2);
+            ctx.ellipse(72, 20, 25, 23, 0, 0, Math.PI * 2);
+            ctx.ellipse(99, 29, 34, 17, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawBalloon(balloon) {
+            const centerX = balloon.x + balloon.width / 2;
+            const top = balloon.y;
+            const bodyHeight = balloon.height * 0.78;
+
+            ctx.strokeStyle = '#72535b';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(centerX, top + bodyHeight);
+            ctx.lineTo(centerX, top + balloon.height);
+            ctx.stroke();
+
+            ctx.fillStyle = balloon.color;
+            ctx.beginPath();
+            ctx.moveTo(centerX, top + bodyHeight);
+            ctx.bezierCurveTo(
+                balloon.x - balloon.width * 0.08, top + bodyHeight * 0.52,
+                balloon.x + balloon.width * 0.12, top,
+                centerX, top
+            );
+            ctx.bezierCurveTo(
+                balloon.x + balloon.width * 0.88, top,
+                balloon.x + balloon.width * 1.08, top + bodyHeight * 0.52,
+                centerX, top + bodyHeight
+            );
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.beginPath();
+            ctx.ellipse(
+                balloon.x + balloon.width * 0.34,
+                top + bodyHeight * 0.3,
+                Math.max(2, balloon.width * 0.1),
+                Math.max(3, bodyHeight * 0.17),
+                -0.35,
+                0,
+                Math.PI * 2
+            );
+            ctx.fill();
         }
 
         // The Engine core loop execution pattern
@@ -162,7 +435,7 @@
             enemies.length = 0;
             score = 0;
             frameCount = 0;
-            player.x = canvas.width / 2 - 25;
+            player.x = canvas.width / 2 - player.width / 2;
             gameOver = false;
         }
 
