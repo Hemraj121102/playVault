@@ -118,6 +118,13 @@
       letter-spacing: 2px
     }
 
+    #maxSpeed {
+      margin-top: 3px;
+      font-size: 10px;
+      letter-spacing: 1px;
+      opacity: .8
+    }
+
     #hint {
       position: absolute;
       top: 92px;
@@ -248,6 +255,13 @@
         top: 100px
       }
     }
+
+    @media(max-width:700px) {
+      #hint,
+      #keyboardHint {
+        display: none
+      }
+    }
   </style>
 </head>
 
@@ -272,6 +286,7 @@
     <div id="speedPanel">
       <div id="speed">0</div>
       <div id="unit">KM/H</div>
+      <div id="maxSpeed">MAX 120 KM/H</div>
     </div>
     <div id="sensitivityBox"><label>STEERING <span id="sensValue">70%</span></label><input id="sensitivity" type="range"
         min="30" max="150" value="70"></div>
@@ -292,7 +307,7 @@
       <div style="font-size:42px;margin-bottom:8px">🏁</div>
       <h1>FOREST RUN</h1>
       <p>A tiny low-poly 3D drive through the forest.<br>Steer around the road and enjoy the ride.</p>
-      <p style="font-size:12px">Keyboard: A/D or ←/→ · Accelerate: W/↑ · Brake: S/↓</p>
+      <p id="keyboardHint" style="font-size:12px">Keyboard: A/D or ←/→ · Accelerate: W/↑ · Brake: S/↓</p>
       <p style="font-size:11px">Collect the gold coins on the road!</p>
       <button class="start" id="start">START DRIVING</button>
     </div>
@@ -307,7 +322,6 @@
 </script>
   <script type="module">
     import * as THREE from 'three';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const mount = document.getElementById('game');
     const scene = new THREE.Scene();
@@ -337,7 +351,7 @@
     scene.add(sun);
 
     const mat = (color, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
-    const grassMat = mat(0x78945b), roadMat = mat(0x55595b), edgeMat = mat(0xc8b58c);
+    const grassMat = mat(0x78945b), roadMat = new THREE.MeshPhysicalMaterial({ color: 0x55595b, roughness: .78, metalness: .1, clearcoat: .2, clearcoatRoughness: .5, flatShading: true }), edgeMat = mat(0xc8b58c);
     const lineMat = mat(0xe9e0c7), darkMat = mat(0x20252a), tireMat = mat(0x111417);
     const world = new THREE.Group(); scene.add(world);
 
@@ -350,6 +364,10 @@
       const edge = new THREE.Mesh(new THREE.BoxGeometry(.3, .12, 360), edgeMat);
       edge.position.set(x, .02, -145); edge.receiveShadow = true; world.add(edge);
     }
+    for (const x of [-4.72, 4.72]) {
+      const edgeLine = new THREE.Mesh(new THREE.BoxGeometry(.09, .025, 360), lineMat);
+      edgeLine.position.set(x, .02, -145); world.add(edgeLine);
+    }
     for (let z = 20; z > -320; z -= 9) {
       const dash = new THREE.Mesh(new THREE.BoxGeometry(.13, .025, 3.6), lineMat);
       dash.position.set(0, .025, z); world.add(dash);
@@ -357,6 +375,54 @@
 
     // Low-poly trees, rocks and distant mountain shapes
     const treeGroup = new THREE.Group(); world.add(treeGroup);
+    const roadsideMarkers = [];
+    function makeRoadsideMarker(x, z) {
+      const marker = new THREE.Group();
+      marker.position.set(x, 0, z);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.13, .95, .13), mat(0xe4ddc8));
+      post.position.y = .48; post.castShadow = true; marker.add(post);
+      const reflector = new THREE.Mesh(new THREE.BoxGeometry(.19, .2, .15), mat(0xffc64a, .4));
+      reflector.position.y = .66; marker.add(reflector);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(.34, .12, .3), darkMat);
+      base.position.y = .06; marker.add(base);
+      world.add(marker); roadsideMarkers.push(marker);
+    }
+    const villageGroup = new THREE.Group(); world.add(villageGroup);
+    const villageBuildings = [];
+    const villageWallMats = [mat(0xd5b18a), mat(0xe2d7b8), mat(0xc98d72), mat(0xa9bd9a)];
+    const roofMats = [mat(0x79463d), mat(0x49545a), mat(0x9b6946)];
+    const shopSignMats = [mat(0xffc64a), mat(0x77b7a0), mat(0xe98b68)];
+    const villageGlassMat = new THREE.MeshStandardMaterial({ color: 0x426b78, roughness: .25, metalness: .15, flatShading: true });
+    const shopAwningMat = mat(0xffad32, .5);
+    function buildingBox(parent, width, height, depth, material, x, y, z) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh);
+      return mesh;
+    }
+    function makeBuilding(side, z, isShop) {
+      const building = new THREE.Group();
+      const width = isShop ? 4.8 : 3.8, depth = isShop ? 4.1 : 3.5, wallHeight = isShop ? 2.8 : 2.55;
+      building.position.set(side * (isShop ? 15.5 : 14.5), 0, z);
+      const facadeX = -side * (width / 2 + .045);
+      const wallMat = villageWallMats[Math.floor(Math.random() * villageWallMats.length)];
+      buildingBox(building, width, wallHeight, depth, wallMat, 0, wallHeight / 2, 0);
+      if (isShop) {
+        buildingBox(building, width + .25, .2, depth + .25, roofMats[1], 0, wallHeight + .1, 0);
+        buildingBox(building, .1, .52, 1.95, shopSignMats[Math.floor(Math.random() * shopSignMats.length)], facadeX, 2.35, 0);
+        buildingBox(building, .55, .13, depth + .45, shopAwningMat, facadeX - side * .28, 1.83, 0);
+        buildingBox(building, .08, 1.05, 2.15, villageGlassMat, facadeX - side * .03, 1.02, 0);
+        buildingBox(building, .12, 1.35, .72, roofMats[0], facadeX - side * .05, .72, 1.35);
+      } else {
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(width * .78, 1.45, 4), roofMats[Math.floor(Math.random() * roofMats.length)]);
+        roof.position.set(0, wallHeight + .64, 0); roof.rotation.y = Math.PI / 4; roof.castShadow = true; building.add(roof);
+        buildingBox(building, .1, 1.45, .72, roofMats[0], facadeX - side * .05, .75, .55);
+        for (const windowZ of [-.9, .9]) {
+          buildingBox(building, .08, .68, .72, villageGlassMat, facadeX - side * .04, 1.58, windowZ);
+          buildingBox(building, .12, .08, .82, roofMats[1], facadeX - side * .08, 1.58, windowZ);
+        }
+      }
+      villageGroup.add(building); villageBuildings.push(building);
+    }
     function makeTree(x, z, scale = 1) {
       const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(scale);
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.18, .28, 2.0, 5), mat(0x594334));
@@ -378,40 +444,150 @@
       makeTree(spread + Math.random() * 4, z - Math.random() * 5, .7 + Math.random() * .9);
       if (Math.random() > .58) { makeRock(-7 - Math.random() * 4, z - 3, .5 + Math.random() * .8); makeRock(7 + Math.random() * 4, z - 6, .5 + Math.random() * .7); }
     }
+    for (let z = 14; z > -310; z -= 24) {
+      makeRoadsideMarker(-5.8, z);
+      makeRoadsideMarker(5.8, z - 12);
+    }
+    for (let i = 0; i < 12; i++) makeBuilding(i % 2 ? 1 : -1, 10 - i * 29, i % 3 === 0);
     // Distant mountain silhouettes
     for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(new THREE.ConeGeometry(9 + Math.random() * 8, 15 + Math.random() * 14, 5), mat(i % 2 ? 0x82999a : 0x91a6a2));
       m.position.set((i - 9) * 17, 5, -95 - Math.random() * 25); m.rotation.y = Math.random(); scene.add(m);
     }
 
-    // Load a separate GLB car model from public/games/models/sports-car.glb
+    // Build the player's car from scene geometry so it does not depend on an external model.
     const car = new THREE.Group(); scene.add(car);
     car.position.set(0, 0, 3.5);
-    let wheels = [];
-    const loader = new GLTFLoader();
-    loader.load('./models/sports-car.glb', gltf => {
-      const model = gltf.scene;
-      const bounds = new THREE.Box3().setFromObject(model);
-      const size = bounds.getSize(new THREE.Vector3());
-      const center = bounds.getCenter(new THREE.Vector3());
-      model.position.sub(center);
-      // model.rotation.y = Math.PI / ;
-      // Model is expected to have its long axis along Z. Scale to about 3.3 world units.
-      const longest = Math.max(size.x, size.y, size.z);
-      model.scale.setScalar(3.35 / longest);
-      // Keep the wheels on the ground and center the model around the car origin.
-      const scaledBounds = new THREE.Box3().setFromObject(model);
-      model.position.y -= scaledBounds.min.y;
-      model.traverse(child => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
-      car.add(model);
-    }, undefined, err => {
-      console.warn('Car model not found. Download sports-car.glb into public/games/models/.', err);
-      // Fallback visual if the separate GLB has not been copied into the models folder yet.
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(.72, .95, 5, 10), mat(0xc92725, .45));
-      body.rotation.x = Math.PI / 2; body.scale.set(1, .72, 1.7); body.position.y = .72; body.castShadow = true; car.add(body);
-      const cabin = new THREE.Mesh(new THREE.SphereGeometry(.67, 10, 7), mat(0x24404b, .3));
-      cabin.scale.set(1, .55, 1.0); cabin.position.set(0, 1.25, -.2); cabin.castShadow = true; car.add(cabin);
-    });
+    const bodyMat = new THREE.MeshPhysicalMaterial({ color: 0x1769bd, roughness: .25, metalness: .16, clearcoat: .9, clearcoatRoughness: .18, flatShading: true });
+    const trimMat = mat(0x202a35, .42);
+    const accentMat = mat(0xffad32, .38);
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x102b3c, roughness: .2, metalness: .28, flatShading: true, side: THREE.DoubleSide });
+    const alloyMat = mat(0xd0d5d8, .3), lightMat = new THREE.MeshStandardMaterial({ color: 0xfff1c2, emissive: 0xffa52b, emissiveIntensity: .65 });
+    const tailLightMat = new THREE.MeshStandardMaterial({ color: 0xff3d29, emissive: 0xc9150a, emissiveIntensity: .5 });
+    const carBox = (width, height, depth, material, x, y, z) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; car.add(mesh);
+      return mesh;
+    };
+
+    const bodySections = [
+      { z: -1.72, bottom: .4, middle: .55, top: .48, bottomY: .48, middleY: .57, topY: .68 },
+      { z: -1.15, bottom: .68, middle: .84, top: .78, bottomY: .42, middleY: .59, topY: .86 },
+      { z: -.45, bottom: .74, middle: .89, top: .82, bottomY: .4, middleY: .58, topY: .91 },
+      { z: .8, bottom: .74, middle: .88, top: .82, bottomY: .4, middleY: .58, topY: .9 },
+      { z: 1.35, bottom: .63, middle: .77, top: .7, bottomY: .44, middleY: .6, topY: .78 },
+      { z: 1.68, bottom: .43, middle: .56, top: .5, bottomY: .49, middleY: .59, topY: .66 }
+    ];
+    const bodyPositions = [];
+    for (const section of bodySections) {
+      bodyPositions.push(
+        -section.bottom, section.bottomY, section.z,
+        section.bottom, section.bottomY, section.z,
+        section.middle, section.middleY, section.z,
+        section.top, section.topY, section.z,
+        -section.top, section.topY, section.z,
+        -section.middle, section.middleY, section.z
+      );
+    }
+    const bodyIndices = [];
+    for (let section = 0; section < bodySections.length - 1; section++) {
+      for (let corner = 0; corner < 6; corner++) {
+        const a = section * 6 + corner, b = section * 6 + (corner + 1) % 6;
+        const c = (section + 1) * 6 + (corner + 1) % 6, d = (section + 1) * 6 + corner;
+        if ((section + corner) % 2) bodyIndices.push(a, b, d, b, c, d);
+        else bodyIndices.push(a, b, c, a, c, d);
+      }
+    }
+    const frontCenter = bodyPositions.length / 3;
+    bodyPositions.push(0, .59, bodySections[0].z);
+    for (let corner = 0; corner < 6; corner++) bodyIndices.push(frontCenter, (corner + 1) % 6, corner);
+    const rearCenter = bodyPositions.length / 3;
+    const rearOffset = (bodySections.length - 1) * 6;
+    bodyPositions.push(0, .58, bodySections[bodySections.length - 1].z);
+    for (let corner = 0; corner < 6; corner++) bodyIndices.push(rearCenter, rearOffset + corner, rearOffset + (corner + 1) % 6);
+    const bodyGeometry = new THREE.BufferGeometry();
+    bodyGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bodyPositions, 3));
+    bodyGeometry.setIndex(bodyIndices); bodyGeometry.computeVertexNormals();
+    const bodyShell = new THREE.Mesh(bodyGeometry, bodyMat);
+    bodyShell.castShadow = true; bodyShell.receiveShadow = true; car.add(bodyShell);
+
+    carBox(1.82, .16, .18, trimMat, 0, .43, -1.62);
+    carBox(1.82, .16, .18, trimMat, 0, .43, 1.62);
+    carBox(.075, .035, .72, accentMat, 0, .92, -1.05);
+
+    // Tapered cabin shell with front and rear sloped glass.
+    const cabinGeometry = new THREE.BufferGeometry();
+    cabinGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      -.73, .84, -.83, .73, .84, -.83, .57, 1.48, -.35, -.57, 1.48, -.35,
+      -.73, .84, .68, .73, .84, .68, .57, 1.48, .43, -.57, 1.48, .43
+    ], 3));
+    cabinGeometry.setIndex([
+      0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6,
+      0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7,
+      0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2
+    ]);
+    cabinGeometry.computeVertexNormals();
+    const cabin = new THREE.Mesh(cabinGeometry, bodyMat);
+    cabin.castShadow = true; cabin.receiveShadow = true; car.add(cabin);
+    carBox(1.02, .07, .58, bodyMat, 0, 1.49, .04);
+
+    const quad = (vertices, material) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      geometry.setIndex([0, 1, 2, 0, 2, 3]); geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true; car.add(mesh);
+    };
+    quad([-.65, .96, -.84, .65, .96, -.84, .51, 1.4, -.4, -.51, 1.4, -.4], glassMat);
+    quad([.65, .96, .7, -.65, .96, .7, -.51, 1.4, .45, .51, 1.4, .45], glassMat);
+    const glassReflectionMat = new THREE.MeshBasicMaterial({ color: 0xb8edff, transparent: true, opacity: .25, depthWrite: false, side: THREE.DoubleSide });
+    quad([.12, 1.02, .68, .47, 1.02, .68, .39, 1.25, .55, .22, 1.25, .55], glassReflectionMat);
+    quad([-.48, 1.04, -.77, -.34, 1.04, -.77, -.42, 1.27, -.49, -.5, 1.27, -.49], glassReflectionMat);
+    carBox(.075, .025, .48, accentMat, 0, 1.54, .02);
+    carBox(.075, .025, .36, accentMat, 0, .8, 1.36);
+    carBox(.11, .22, .17, trimMat, -.47, 1.12, 1.04);
+    carBox(.11, .22, .17, trimMat, .47, 1.12, 1.04);
+    carBox(1.55, .07, .16, trimMat, 0, 1.12, 1.46);
+    carBox(1.72, .07, .24, accentMat, 0, 1.19, 1.46);
+    for (const side of [-1, 1]) {
+      quad([side * .739, .92, -.73, side * .739, .92, .54, side * .579, 1.39, .38, side * .579, 1.39, -.36], glassMat);
+      carBox(.07, .16, .42, trimMat, side * .82, .7, -.02);
+    }
+
+    for (const x of [-.57, .57]) {
+      carBox(.38, .13, .08, lightMat, x, .72, -1.68);
+      carBox(.4, .12, .08, tailLightMat, x, .72, 1.68);
+    }
+    carBox(.56, .14, .04, trimMat, 0, .57, -1.75);
+    for (let y = .53; y <= .61; y += .04) carBox(.44, .012, .045, alloyMat, 0, y, -1.78);
+    carBox(.48, .13, .035, trimMat, 0, .68, 1.72);
+    carBox(.36, .07, .045, alloyMat, 0, .68, 1.745);
+    for (const side of [-1, 1]) {
+      carBox(.03, .035, .56, trimMat, side * .9, .55, .22);
+      carBox(.035, .045, .15, alloyMat, side * .91, .75, .24);
+      carBox(.14, .11, .16, trimMat, side * .84, .98, -.73);
+      carBox(.11, .07, .12, glassMat, side * .92, .99, -.73);
+      for (let i = 0; i < 3; i++) carBox(.035, .018, .22, trimMat, side * .89, .78, -.55 + i * .12);
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .16, 6), alloyMat);
+      exhaust.rotation.x = Math.PI / 2; exhaust.position.set(side * .55, .39, 1.73); car.add(exhaust);
+    }
+    const wheels = [];
+    for (const x of [-.88, .88]) for (const z of [-1.05, 1.05]) {
+      const wheel = new THREE.Group();
+      wheel.position.set(x, .38, z); car.add(wheel); wheels.push(wheel);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(.37, .37, .25, 8), tireMat);
+      tire.rotation.z = Math.PI / 2; tire.castShadow = true; wheel.add(tire);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, .27, 8), alloyMat);
+      hub.rotation.z = Math.PI / 2; hub.castShadow = true; wheel.add(hub);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .285, 8), trimMat);
+      cap.rotation.z = Math.PI / 2; wheel.add(cap);
+      for (const side of [-1, 1]) for (let spoke = 0; spoke < 5; spoke++) {
+        const angle = spoke * Math.PI * 2 / 5;
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(.035, .14, .035), alloyMat);
+        bar.position.set(side * .15, Math.sin(angle) * .115, Math.cos(angle) * .115);
+        bar.rotation.x = -angle; wheel.add(bar);
+      }
+    }
 
     // Roadside props scroll toward camera to create endless drive
     const obstacles = [];
@@ -423,23 +599,106 @@
       parent.add(mesh);
       return mesh;
     }
-    function spawnObstacle(z) {
-      const isRock = Math.random() > .45;
+    function obstacleWheel(parent, x, z, radius = .22) {
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, .18, 8), tireMat);
+      tire.rotation.z = Math.PI / 2; tire.position.set(x, radius + .04, z); parent.add(tire);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * .44, radius * .44, .2, 6), alloyMat);
+      hub.rotation.z = Math.PI / 2; hub.position.set(x, radius + .04, z); parent.add(hub);
+    }
+    function obstacleBeam(parent, start, end, radius, material) {
+      const from = new THREE.Vector3(...start), to = new THREE.Vector3(...end);
+      const direction = to.clone().sub(from);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, direction.length(), 5), material);
+      beam.position.copy(from.add(to).multiplyScalar(.5));
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+      beam.castShadow = true; parent.add(beam);
+    }
+    const obstacleSequence = ['car', 'truck', 'bus', 'bike', 'car', 'rock', 'truck', 'bus', 'bike'];
+    function spawnObstacle(z, kind = obstacleSequence[obstacles.length % obstacleSequence.length]) {
       const x = (Math.random() - .5) * 6.6;
       let obj;
-      if (isRock) {
+      let collisionWidth = 1.25, collisionLength = 1.7;
+      if (kind === 'rock') {
         obj = new THREE.Mesh(new THREE.DodecahedronGeometry(.65, 0), mat(0x777b72));
         obj.scale.set(1.1, .8, 1.2); obj.position.set(x, .55, z); obj.castShadow = true;
-      } else {
+        collisionWidth = 1; collisionLength = 1.15;
+      } else if (kind === 'car') {
         obj = new THREE.Group(); obj.position.set(x, 0, z);
-        const body = box(obj, 1.2, .65, 2.0, mat([0x315d8a, 0x9b3b2f, 0xaaa35b][Math.floor(Math.random() * 3)]), 0, .65, 0);
-        box(obj, 1, .45, .8, glass, 0, 1.1, -.15);
+        const paint = mat([0x315d8a, 0x9b3b2f, 0xaaa35b][Math.floor(Math.random() * 3)], .42);
+        box(obj, 1.2, .65, 2.0, paint, 0, .65, 0);
+        box(obj, 1, .4, .82, glass, 0, 1.1, -.15);
+        box(obj, .72, .1, .58, paint, 0, 1.35, -.15);
+        box(obj, 1.28, .14, .16, trimMat, 0, .37, -1.02);
+        box(obj, 1.28, .14, .16, trimMat, 0, .37, 1.02);
+        for (const lx of [-.42, .42]) {
+          box(obj, .24, .12, .06, lightMat, lx, .75, -1.04);
+          box(obj, .24, .13, .06, tailLightMat, lx, .75, 1.04);
+          box(obj, .035, .025, .48, trimMat, lx * 1.38, .68, 0);
+        }
         for (const wx of [-.62, .62]) for (const wz of [-.6, .6]) {
           const wh = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .16, 8), tireMat);
           wh.rotation.z = Math.PI / 2; wh.position.set(wx, .28, wz); obj.add(wh);
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .18, 6), alloyMat);
+          hub.rotation.z = Math.PI / 2; hub.position.set(wx, .28, wz); obj.add(hub);
         }
+      } else if (kind === 'truck') {
+        obj = new THREE.Group(); obj.position.set(x, 0, z);
+        const cabPaint = mat([0xd45b36, 0x3d77a5, 0x66834c][Math.floor(Math.random() * 3)], .4);
+        const cargoPaint = mat([0xd6d2c5, 0x8eabb3, 0xc3b27e][Math.floor(Math.random() * 3)], .62);
+        box(obj, 1.5, .18, 2.8, trimMat, 0, .4, .05);
+        box(obj, 1.48, 1.3, 1.72, cargoPaint, 0, 1.08, .53);
+        box(obj, 1.38, .95, 1.0, cabPaint, 0, .88, -.92);
+        box(obj, 1.02, .42, .06, glass, 0, 1.18, -1.44);
+        box(obj, 1.55, .15, .16, trimMat, 0, .38, -1.45);
+        for (const lx of [-.48, .48]) {
+          box(obj, .2, .12, .06, lightMat, lx, .69, -1.47);
+          box(obj, .2, .12, .06, tailLightMat, lx, .7, 1.4);
+        }
+        for (const side of [-1, 1]) {
+          box(obj, .035, 1.05, .035, trimMat, side * .76, 1.1, .1);
+          box(obj, .035, 1.05, .035, trimMat, side * .76, 1.1, .92);
+          for (const wz of [-1.0, -.2, .8]) obstacleWheel(obj, side * .8, wz, .27);
+        }
+        collisionWidth = 1.45; collisionLength = 2.25;
+      } else if (kind === 'bus') {
+        obj = new THREE.Group(); obj.position.set(x, 0, z);
+        const busPaint = mat([0xd8b33c, 0x438e91, 0xb65f42][Math.floor(Math.random() * 3)], .42);
+        box(obj, 1.55, 1.45, 3.15, busPaint, 0, 1.0, 0);
+        box(obj, 1.12, .56, .06, glass, 0, 1.43, -1.6);
+        box(obj, 1.55, .14, .16, trimMat, 0, .4, -1.62);
+        box(obj, .12, .13, .08, trimMat, 0, 1.77, 1.0);
+        for (const side of [-1, 1]) {
+          for (let wz = -1.05; wz <= 1.05; wz += .7) {
+            box(obj, .045, .58, .54, glass, side * .79, 1.25, wz);
+          }
+          box(obj, .055, .12, 2.5, accentMat, side * .8, .77, 0);
+          for (const wz of [-1.05, 1.05]) obstacleWheel(obj, side * .81, wz, .29);
+        }
+        for (const lx of [-.52, .52]) {
+          box(obj, .23, .12, .06, lightMat, lx, .66, -1.63);
+          box(obj, .24, .15, .06, tailLightMat, lx, .67, 1.6);
+        }
+        collisionWidth = 1.55; collisionLength = 2.6;
+      } else {
+        obj = new THREE.Group(); obj.position.set(x, 0, z);
+        const bikePaint = mat([0xd34b32, 0x3b78bb, 0xd5ad31][Math.floor(Math.random() * 3)], .35);
+        for (const wz of [-.72, .72]) obstacleWheel(obj, 0, wz, .27);
+        obstacleBeam(obj, [0, .31, .68], [0, .76, .12], .045, alloyMat);
+        obstacleBeam(obj, [0, .31, -.68], [0, .76, -.18], .045, alloyMat);
+        box(obj, .38, .36, .44, trimMat, 0, .57, 0);
+        box(obj, .38, .24, .42, bikePaint, 0, .82, -.18);
+        box(obj, .38, .1, .48, trimMat, 0, .93, .3);
+        box(obj, .16, .16, .12, lightMat, 0, .83, -.43);
+        obstacleBeam(obj, [-.32, 1.0, -.35], [.32, 1.0, -.35], .035, trimMat);
+        const riderMat = mat(0x303d4b, .7);
+        box(obj, .38, .45, .3, riderMat, 0, 1.17, .03);
+        const helmet = new THREE.Mesh(new THREE.SphereGeometry(.19, 7, 5), mat(0xffc64a, .38));
+        helmet.position.set(0, 1.52, -.11); helmet.castShadow = true; obj.add(helmet);
+        obstacleBeam(obj, [-.16, 1.28, -.08], [-.28, .99, -.34], .045, riderMat);
+        obstacleBeam(obj, [.16, 1.28, -.08], [.28, .99, -.34], .045, riderMat);
+        collisionWidth = .82; collisionLength = 1.25;
       }
-      world.add(obj); obstacles.push({ obj, x, z, kind: isRock ? 'rock' : 'car' });
+      world.add(obj); obstacles.push({ obj, x, z, kind, collisionWidth, collisionLength });
     }
     for (let i = 0; i < 9; i++) spawnObstacle(-35 - i * 32);
 
@@ -490,12 +749,14 @@
     let coinCount = 0;
     const coinCountEl = document.getElementById('coinCount');
 
+    const speedToKmh = 2.4, startingMaxSpeedKmh = 120, speedIncreasePerKmKmh = 10;
     let speed = 0, distance = 0, running = false, crashed = false, steer = 0;
     const keys = { left: false, right: false, gas: false, brake: false };
     const bestKey = 'forestRunBest';
     let best = Number(localStorage.getItem(bestKey) || 0);
     document.getElementById('best').textContent = best.toFixed(1);
     const speedEl = document.getElementById('speed'), distEl = document.getElementById('distance');
+    const maxSpeedEl = document.getElementById('maxSpeed');
     function setKey(k, v) { keys[k] = v; }
     addEventListener('keydown', e => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
@@ -539,7 +800,9 @@
     const clock = new THREE.Clock();
     function update(dt) {
       if (running) {
-        const targetSpeed = keys.gas ? 38 : keys.brake ? 5 : 22;
+        const maxSpeedKmh = startingMaxSpeedKmh + Math.floor(distance) * speedIncreasePerKmKmh;
+        maxSpeedEl.textContent = `MAX ${maxSpeedKmh} KM/H`;
+        const targetSpeed = keys.gas ? maxSpeedKmh / speedToKmh : keys.brake ? 5 : 22;
         speed = THREE.MathUtils.damp(speed, targetSpeed, keys.gas ? 1.7 : 2.2, dt);
         if (keys.left && !keys.right) steer = THREE.MathUtils.damp(steer, -1, 5, dt);
         else if (keys.right && !keys.left) steer = THREE.MathUtils.damp(steer, 1, 5, dt);
@@ -553,9 +816,17 @@
         const move = speed * dt * .85;
         distance += move / 1000;
         distEl.textContent = distance.toFixed(1);
-        speedEl.textContent = Math.round(speed * 2.4);
+        speedEl.textContent = Math.round(speed * speedToKmh);
         // Move environment toward player
         for (const obj of treeGroup.children) { obj.position.z += move; }
+        for (const marker of roadsideMarkers) {
+          marker.position.z += move;
+          if (marker.position.z > 12) marker.position.z = -310 - Math.random() * 24;
+        }
+        for (const building of villageBuildings) {
+          building.position.z += move;
+          if (building.position.z > 16) building.position.z = -310 - Math.random() * 30;
+        }
         for (const c of coins) {
           if (c.collected) continue;
           c.mesh.position.z += move;
@@ -571,12 +842,12 @@
           o.obj.position.z += move;
           if (o.obj.position.z > 8) {
             o.obj.position.z = -250 - Math.random() * 80;
-            if (o.kind === 'car' || o.kind === 'rock') o.obj.position.x = (Math.random() - .5) * 6.5;
+            o.obj.position.x = (Math.random() - .5) * 6.5;
           }
-          // Collision only with obstacle cars/rocks in road
+          // Check collision against each road obstacle.
           const dx = Math.abs(car.position.x - o.obj.position.x);
           const dz = Math.abs(car.position.z - o.obj.position.z);
-          if (dx < (o.kind === 'car' ? 1.25 : 1.0) && dz < (o.kind === 'car' ? 1.7 : 1.15)) { endGame(); break; }
+          if (dx < o.collisionWidth && dz < o.collisionLength) { endGame(); break; }
         }
         if (distance > best) { best = distance; localStorage.setItem(bestKey, best); document.getElementById('best').textContent = best.toFixed(1); }
       }
@@ -594,8 +865,8 @@
     animate();
     addEventListener('resize', () => {
       camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-      renderer.setSize(innerWidth, innerHeight);
       renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+      renderer.setSize(innerWidth, innerHeight);
     });
   </script>
 </body>
